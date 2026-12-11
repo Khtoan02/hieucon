@@ -43,7 +43,9 @@ html {scroll-behavior:auto}
 #bdg-v1226-app .steps i {display:block;width:22px;height:6px;border-radius:9px;background:var(--line);flex-shrink:0}
 #bdg-v1226-app .steps i.on {background:var(--yel)}
 @media(max-width:600px) {
-#bdg-v1226-app .steps i {width:12px}
+#bdg-v1226-app .steps {gap:3px}
+#bdg-v1226-app .steps i {width:8px}
+#bdg-v1226-app .top-progress-label {font-size:11px;letter-spacing:.02em}
 }
 #bdg-v1226-app .dark {background:var(--blue);color:var(--soft)}
 #bdg-v1226-app .cover {padding-top:clamp(28px,5vw,64px);padding-bottom:clamp(36px,5vw,72px)}
