@@ -467,17 +467,13 @@ function saveResult(zaloClicked){
 function setView(){$('rb').hidden=view;$('go11').hidden=view;$('cta2').hidden=view;$('fresh').hidden=!view}
 async function copyShareLink(fromZalo){
  if(!view)saveResult(true);
- const sc=scores(),tp=top2(sc);
- const prioTxt=tp.length?tp.map(x=>G[x.i].name).join(', '):'Chưa có nhóm cần ưu tiên';
- const infoTxt=[ageTxt(),sex].filter(Boolean).join(' - ')||'Chưa rõ';
  const url=shareBase()+'#'+code(),m=$('msg'),l=$('lnk');
- const shareText=`Phiếu kết quả đánh giá (${infoTxt}):\n• Nhóm ưu tiên: ${prioTxt}\n• Xem biểu đồ chi tiết: ${url}`;
  l.value=url;
  const okMsg=fromZalo
-  ?'Đã sao chép phiếu kết quả! Vào Zalo ba mẹ chỉ cần nhấn giữ ô chat → Dán → Gửi.'
-  :'Đã sao chép phiếu kết quả! Ba mẹ bấm Gửi kết quả rồi dán vào tin nhắn Zalo.';
+  ?'Đã sao chép link kết quả! Vào Zalo ba mẹ chỉ cần nhấn giữ ô chat → Dán → Gửi.'
+  :'Đã sao chép link kết quả! Ba mẹ bấm Gửi kết quả rồi dán vào tin nhắn Zalo.';
  try{
-  await navigator.clipboard.writeText(shareText);
+  await navigator.clipboard.writeText(url);
   l.hidden=true;
   m.textContent=okMsg;
  }catch(e){
