@@ -402,8 +402,7 @@ function show(n){
  document.querySelectorAll('#steps i').forEach((d,i)=>d.classList.toggle('on',i<=n));
  if(n===1)drawAges();
  if(n>=2&&n<10)drawGroup(n-2);
- if(n===10)drawResult();
- if(n===10)setView();
+ if(n===10){drawResult();setView();if(!view)saveResult(false);}
  $('foot').innerHTML=n===10?'Kết quả này chỉ dựa trên quan sát của ba mẹ, <strong>KHÔNG</strong> thay thế cho việc thăm khám, chẩn đoán và tư vấn điều trị của bác sĩ chuyên khoa.':'Bảng đánh giá chỉ mang tính tham khảo, <strong>KHÔNG</strong> thay thế cho việc thăm khám, chẩn đoán và tư vấn điều trị của bác sĩ chuyên khoa.';
  if(n===11){$('msg').textContent='';$('lnk').hidden=true}
  window.scrollTo({top:0});
@@ -434,8 +433,40 @@ function decode(h){const m=/^#kq-([0-9a-z]{1,14})-([0-9a-z]{2})([nux])([0-9a-z]{
  for(let i=39;i>=0;i--){a[i]=Number(n%3n);n/=3n}if(n!==0n)return false;
  A=a;age=ageFrom(parseInt(m[2],36));sex=m[3]==='n'?'Nam':m[3]==='u'?'Nữ':'';evalDay=parseInt(m[4],36);return true}
 const shareBase=()=>'<?php echo esc_js( trailingslashit( get_permalink() ) ); ?>'||(location.origin+location.pathname);
+const ajaxUrl='<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>';
+const ajaxNonce='<?php echo esc_js( wp_create_nonce( 'hieucon_v1226_nonce' ) ); ?>';
+const startedAt=Date.now();
+let savedRecordId=0,lastSavedCode='';
+function saveResult(zaloClicked){
+ const c=code();
+ if(!zaloClicked&&c===lastSavedCode&&savedRecordId>0)return;
+ const fd=new FormData();
+ fd.append('action','hieucon_v1226_save_result');
+ fd.append('nonce',ajaxNonce);
+ if(savedRecordId>0&&c===lastSavedCode){
+  fd.append('record_id',String(savedRecordId));
+  fd.append('zalo_clicked',zaloClicked?'1':'0');
+ }else{
+  const sc=scores(),tp=top2(sc);
+  fd.append('result_code',c);
+  fd.append('share_url',shareBase()+'#'+c);
+  fd.append('child_age',ageTxt()||'');
+  fd.append('child_gender',sex||'');
+  fd.append('priority_groups',tp.map(x=>G[x.i].name).join(', '));
+  fd.append('scores_json',JSON.stringify(sc));
+  fd.append('answers_json',JSON.stringify(A.map(v=>Math.max(v,0))));
+  fd.append('zalo_clicked',zaloClicked?'1':'0');
+  fd.append('time_spent',String(Math.round((Date.now()-startedAt)/1000)));
+  fd.append('device_info',navigator.userAgent||'');
+ }
+ fetch(ajaxUrl,{method:'POST',body:fd,keepalive:true})
+  .then(r=>r.json())
+  .then(res=>{if(res&&res.success&&res.data&&res.data.id){savedRecordId=res.data.id;lastSavedCode=c;}})
+  .catch(()=>{});
+}
 function setView(){$('rb').hidden=view;$('go11').hidden=view;$('cta2').hidden=view;$('fresh').hidden=!view}
 async function copyShareLink(fromZalo){
+ if(!view)saveResult(true);
  const url=shareBase()+'#'+code(),m=$('msg'),l=$('lnk');
  l.value=url;
  try{
