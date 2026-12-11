@@ -314,7 +314,7 @@ body.has-fixed-header #bdg-v1226-app .top-progress-bar {
   <p class="lead">Chúng tôi sẽ cùng ba mẹ phân tích sâu kết quả, từ đó có hướng theo dõi và hỗ trợ phù hợp nhất cho trẻ.</p>
   <div class="acts">
    <button type="button" class="btn pri" id="copy">Copy kết quả</button>
-   <a class="btn zalo" href="https://zalo.me/0985391881" target="_blank" rel="noopener" aria-label="Gửi kết quả qua Zalo cho chuyên viên Thu Hiền, số 0985391881">Gửi kết quả</a>
+   <a class="btn zalo" id="sendZalo" href="https://zalo.me/0985391881" target="_blank" rel="noopener" aria-label="Gửi kết quả qua Zalo cho chuyên viên Thu Hiền, số 0985391881">Gửi kết quả</a>
    <p class="msg" id="msg" role="status"></p>
    <input class="lnk" id="lnk" readonly hidden aria-label="Link kết quả">
   </div>
@@ -435,9 +435,21 @@ function decode(h){const m=/^#kq-([0-9a-z]{1,14})-([0-9a-z]{2})([nux])([0-9a-z]{
  A=a;age=ageFrom(parseInt(m[2],36));sex=m[3]==='n'?'Nam':m[3]==='u'?'Nữ':'';evalDay=parseInt(m[4],36);return true}
 const shareBase=()=>'<?php echo esc_js( trailingslashit( get_permalink() ) ); ?>'||(location.origin+location.pathname);
 function setView(){$('rb').hidden=view;$('go11').hidden=view;$('cta2').hidden=view;$('fresh').hidden=!view}
-$('copy').addEventListener('click',async()=>{const url=shareBase()+'#'+code(),m=$('msg'),l=$('lnk');l.value=url;
- try{await navigator.clipboard.writeText(url);l.hidden=true;m.textContent='Đã copy kết quả. Ba mẹ bấm Gửi kết quả rồi dán vào tin nhắn Zalo.'}
- catch(e){l.hidden=false;l.focus();l.select();m.textContent='Ba mẹ bấm giữ vào link dưới đây để copy.'}});
+async function copyShareLink(fromZalo){
+ const url=shareBase()+'#'+code(),m=$('msg'),l=$('lnk');
+ l.value=url;
+ try{
+  await navigator.clipboard.writeText(url);
+  l.hidden=true;
+  m.textContent=fromZalo?'Đã tự động copy link kết quả — ba mẹ chỉ cần dán (Paste) vào khung chat Zalo nhé!':'Đã copy kết quả. Ba mẹ bấm Gửi kết quả rồi dán vào tin nhắn Zalo.';
+ }catch(e){
+  l.hidden=false;l.focus();l.select();
+  try{document.execCommand('copy');l.hidden=true;m.textContent=fromZalo?'Đã tự động copy link kết quả — ba mẹ chỉ cần dán vào Zalo nhé!':'Đã copy kết quả. Ba mẹ bấm Gửi kết quả rồi dán vào tin nhắn Zalo.';}
+  catch(_){m.textContent='Ba mẹ bấm giữ vào link dưới đây để copy.';}
+ }
+}
+$('copy').addEventListener('click',()=>copyShareLink(false));
+$('sendZalo').addEventListener('click',()=>{copyShareLink(true);});
 $('fresh').addEventListener('click',()=>{view=false;evalDay=null;try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
  A=new Array(40).fill(-1);age='';sex='';try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.A)&&s.A.length===40){A=s.A;age=s.age||'';sex=s.sex||''}}catch(e){}show(0)});
 addEventListener('hashchange',()=>{if(decode(location.hash)){view=true;show(10)}});
