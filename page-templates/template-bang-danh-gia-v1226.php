@@ -104,8 +104,12 @@ html {scroll-behavior:auto}
 #bdg-v1226-app .warn .wt {display:flex;gap:10px;align-items:flex-start;color:#A12C1F;font-size:19px;margin:0 0 8px}
 #bdg-v1226-app .wt svg {flex:none;margin-top:-1px}
 #bdg-v1226-app .fl {display:block;font-weight:700;color:var(--blue);margin:0 0 6px}
-#bdg-v1226-app #age {width:100%;font:600 16px Nunito,sans-serif;min-height:48px;padding:0 14px;border:1px solid #C9D3F2;border-radius:10px;background:#fff;color:var(--ink)}
-#bdg-v1226-app #age:focus {outline:3px solid var(--yel);outline-offset:1px;border-color:var(--blue)}
+#bdg-v1226-app .info-row {display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:12px;align-items:end}
+@media(max-width:460px) {
+#bdg-v1226-app .info-row {grid-template-columns:1fr;gap:10px}
+}
+#bdg-v1226-app #cname, #bdg-v1226-app #age {width:100%;font:600 16px Nunito,sans-serif;min-height:48px;padding:0 14px;border:1px solid #C9D3F2;border-radius:10px;background:#fff;color:var(--ink)}
+#bdg-v1226-app #cname:focus, #bdg-v1226-app #age:focus {outline:3px solid var(--yel);outline-offset:1px;border-color:var(--blue)}
 #bdg-v1226-app .hint.warn2 {color:#A12C1F}
 #bdg-v1226-app .sex {display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #bdg-v1226-app .sex button {font:700 16px Nunito,sans-serif;min-height:46px;border:1px solid #C9D3F2;border-radius:99px;background:#fff;color:var(--ink);cursor:pointer}
@@ -267,8 +271,16 @@ body.has-fixed-header #bdg-v1226-app .top-progress-bar {
    </div>
    <div class="col">
     <div class="box"><h3>Thông tin của trẻ</h3>
-     <label class="fl" for="age">Tuổi của trẻ</label>
-     <input id="age" type="text" inputmode="numeric" autocomplete="off" maxlength="30" placeholder="Ví dụ: 5 tuổi hoặc 4 tuổi 6 tháng">
+     <div class="info-row">
+      <div>
+       <label class="fl" for="cname">Tên của trẻ</label>
+       <input id="cname" type="text" autocomplete="off" maxlength="60" placeholder="Ví dụ: Bé Bông (tùy chọn)">
+      </div>
+      <div>
+       <label class="fl" for="age">Tuổi của trẻ</label>
+       <input id="age" type="text" inputmode="numeric" autocomplete="off" maxlength="30" placeholder="Ví dụ: 5 tuổi">
+      </div>
+     </div>
      <p class="hint" id="ahint">Bảng đánh giá phù hợp với trẻ từ 2 đến 12 tuổi.</p>
      <span class="fl" id="sexl">Giới tính</span>
      <div class="sex" role="radiogroup" aria-labelledby="sexl"><button type="button" role="radio" data-sex="Nam" aria-checked="false">Nam</button><button type="button" role="radio" data-sex="Nữ" aria-checked="false">Nữ</button></div>
@@ -345,9 +357,9 @@ const W=["Sưng môi, sưng mặt, nổi mề đay lan nhanh hoặc khó thở s
 const LV=['Không','Thỉnh thoảng','Thường xuyên'];
 const $=id=>document.getElementById(id);
 const KEY='hcg-40cau-v1';
-let A=new Array(40).fill(-1),age='',sex='',step=0;
-try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.A)&&s.A.length===40){A=s.A;age=typeof s.age==='string'?s.age:'';sex=s.sex==='Nam'||s.sex==='Nữ'?s.sex:''}}catch(e){}
-const store=()=>{try{localStorage.setItem(KEY,JSON.stringify({A,age,sex}))}catch(e){}};
+let A=new Array(40).fill(-1),childName='',age='',sex='',step=0;
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.A)&&s.A.length===40){A=s.A;childName=typeof s.childName==='string'?s.childName:'';age=typeof s.age==='string'?s.age:'';sex=s.sex==='Nam'||s.sex==='Nữ'?s.sex:''}}catch(e){}
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify({A,childName,age,sex}))}catch(e){}};
 
 $('wlist').innerHTML=W.map(t=>'<li>'+t+'</li>').join('');
 $('steps').innerHTML='<i></i>'.repeat(12);
@@ -360,6 +372,7 @@ const today=()=>{const d=new Date();return String(d.getDate()).padStart(2,'0')+'
 
 const ageTxt=()=>{const a=age.trim();return /^\d{1,2}$/.test(a)?a+' tuổi':a};
 function drawAges(){
+ const cinp=$('cname');if(cinp&&document.activeElement!==cinp)cinp.value=childName;
  const inp=$('age');if(document.activeElement!==inp)inp.value=age;
  document.querySelectorAll('[data-sex]').forEach(x=>x.setAttribute('aria-checked',String(x.dataset.sex===sex)));
  const n=parseInt(age,10),h=$('ahint'),out=age.trim()&&!isNaN(n)&&(n<2||n>12);
@@ -367,6 +380,7 @@ function drawAges(){
  h.classList.toggle('warn2',!!out);
  const ok=age.trim()&&sex,b=$('go1');b.disabled=!ok;b.textContent=ok?'Tiếp tục':!age.trim()?'Điền tuổi để tiếp tục':'Chọn giới tính để tiếp tục';
 }
+$('cname').addEventListener('input',e=>{childName=e.target.value;store()});
 $('age').addEventListener('input',e=>{age=e.target.value;store();drawAges()});
 function drawGroup(gi){
  const g=G[gi];
@@ -402,7 +416,7 @@ function show(n){
  document.querySelectorAll('#steps i').forEach((d,i)=>d.classList.toggle('on',i<=n));
  if(n===1)drawAges();
  if(n>=2&&n<10)drawGroup(n-2);
- if(n===10){drawResult();setView();if(!view)saveResult(false);}
+ if(n===10){drawResult();setView();if(!view)saveResult(false);else trackExpertView();}
  $('foot').innerHTML=n===10?'Kết quả này chỉ dựa trên quan sát của ba mẹ, <strong>KHÔNG</strong> thay thế cho việc thăm khám, chẩn đoán và tư vấn điều trị của bác sĩ chuyên khoa.':'Bảng đánh giá chỉ mang tính tham khảo, <strong>KHÔNG</strong> thay thế cho việc thăm khám, chẩn đoán và tư vấn điều trị của bác sĩ chuyên khoa.';
  if(n===11){$('msg').textContent='';$('lnk').hidden=true}
  window.scrollTo({top:0});
@@ -417,7 +431,7 @@ document.addEventListener('click',e=>{
 $('qb').addEventListener('click',()=>show(step-1));
 $('qn').addEventListener('click',()=>show(step+1));
 $('rb').addEventListener('click',()=>show(9));
-$('again').addEventListener('click',()=>{A=new Array(40).fill(-1);age='';sex='';store();show(0)});
+$('again').addEventListener('click',()=>{A=new Array(40).fill(-1);childName='';age='';sex='';store();show(0)});
 
 let view=false,evalDay=null;
 const dayNum=d=>Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5);
@@ -435,8 +449,55 @@ function decode(h){const m=/^#kq-([0-9a-z]{1,14})-([0-9a-z]{2})([nux])([0-9a-z]{
 const shareBase=()=>'<?php echo esc_js( trailingslashit( get_permalink() ) ); ?>'||(location.origin+location.pathname);
 const ajaxUrl='<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>';
 const ajaxNonce='<?php echo esc_js( wp_create_nonce( 'hieucon_v1226_nonce' ) ); ?>';
+const EXPERT_KEY='hcg_expert_token';
+const isWpExpert=<?php echo current_user_can( 'edit_posts' ) ? 'true' : 'false'; ?>;
+<?php
+$hc_expert_param = isset( $_GET['hc_expert'] ) ? sanitize_text_field( wp_unslash( $_GET['hc_expert'] ) ) : '';
+$hc_saved_token  = function_exists( 'hieucon_v1226_get_expert_token' ) ? hieucon_v1226_get_expert_token() : '';
+$hc_activated    = ( $hc_expert_param !== '' && $hc_saved_token !== '' && hash_equals( $hc_saved_token, $hc_expert_param ) );
+?>
+const activatedToken='<?php echo $hc_activated ? esc_js( $hc_expert_param ) : ''; ?>';
+if(activatedToken){
+ try{localStorage.setItem(EXPERT_KEY,activatedToken);}catch(e){}
+ document.cookie=EXPERT_KEY+'='+encodeURIComponent(activatedToken)+'; max-age=31536000; path=/; SameSite=Lax';
+ try{
+  const u=new URL(location.href);u.searchParams.delete('hc_expert');
+  history.replaceState(null,'',u.pathname+(u.search||'')+(u.hash||''));
+ }catch(e){}
+ const toast=document.createElement('div');
+ toast.textContent='✓ Đã kích hoạt thiết bị Chuyên gia (lưu 1 năm)';
+ toast.style.cssText='position:fixed;bottom:20px;right:20px;z-index:9999;background:#15803d;color:#fff;padding:10px 16px;border-radius:10px;font:700 14px Nunito,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.2)';
+ document.body.appendChild(toast);
+ setTimeout(()=>toast.remove(),3800);
+}
+function getExpertToken(){
+ try{const t=localStorage.getItem(EXPERT_KEY);if(t)return t;}catch(e){}
+ const m=document.cookie.match(/(?:^|;\s*)hcg_expert_token=([^;]+)/);
+ return m?decodeURIComponent(m[1]):'';
+}
 const startedAt=Date.now();
-let savedRecordId=0,lastSavedCode='';
+let savedRecordId=0,lastSavedCode='',trackedExpertHash='';
+function trackExpertView(){
+ const tk=getExpertToken();
+ if(!isWpExpert&&!tk)return;
+ const c=location.hash.replace(/^#/,'')||code();
+ if(!c||c===trackedExpertHash)return;
+ trackedExpertHash=c;
+ const sc=scores(),tp=top2(sc);
+ const fd=new FormData();
+ fd.append('action','hieucon_v1226_track_expert_view');
+ fd.append('nonce',ajaxNonce);
+ fd.append('expert_token',tk);
+ fd.append('result_code',c);
+ fd.append('share_url',shareBase()+'#'+c);
+ fd.append('child_age',ageTxt()||'');
+ fd.append('child_gender',sex||'');
+ fd.append('priority_groups',tp.map(x=>G[x.i].name).join(', '));
+ fd.append('scores_json',JSON.stringify(sc));
+ fd.append('answers_json',JSON.stringify(A.map(v=>Math.max(v,0))));
+ fd.append('device_info',navigator.userAgent||'');
+ fetch(ajaxUrl,{method:'POST',body:fd,keepalive:true}).catch(()=>{});
+}
 function saveResult(zaloClicked){
  const c=code();
  if(!zaloClicked&&c===lastSavedCode&&savedRecordId>0)return;
@@ -450,6 +511,7 @@ function saveResult(zaloClicked){
   const sc=scores(),tp=top2(sc);
   fd.append('result_code',c);
   fd.append('share_url',shareBase()+'#'+c);
+  fd.append('child_name',childName.trim());
   fd.append('child_age',ageTxt()||'');
   fd.append('child_gender',sex||'');
   fd.append('priority_groups',tp.map(x=>G[x.i].name).join(', '));
@@ -485,7 +547,7 @@ async function copyShareLink(fromZalo){
 $('copy').addEventListener('click',()=>copyShareLink(false));
 $('sendZalo').addEventListener('click',()=>{copyShareLink(true);});
 $('fresh').addEventListener('click',()=>{view=false;evalDay=null;try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
- A=new Array(40).fill(-1);age='';sex='';try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.A)&&s.A.length===40){A=s.A;age=s.age||'';sex=s.sex||''}}catch(e){}show(0)});
+ A=new Array(40).fill(-1);childName='';age='';sex='';try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.A)&&s.A.length===40){A=s.A;childName=s.childName||'';age=s.age||'';sex=s.sex||''}}catch(e){}show(0)});
 addEventListener('hashchange',()=>{if(decode(location.hash)){view=true;show(10)}});
 const H1=document.querySelector('.cover h1');
 function fitH1(){const t=Math.min(H1.clientWidth,500);if(!t)return;[...H1.children].forEach(l=>{l.style.fontSize='40px';const w=l.getBoundingClientRect().width;if(w)l.style.fontSize=(40*t/w).toFixed(2)+'px'})}

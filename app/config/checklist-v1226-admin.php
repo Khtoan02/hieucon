@@ -1,6 +1,6 @@
 <?php
 /**
- * Bảng Đánh Giá V1226 (40 Dấu Hiệu) - Database & WP Admin Management
+ * Bảng Đánh Giá V1226 (40 Dấu Hiệu) - Database, Expert Device Tracking & WP Admin
  *
  * @package Hieucon
  */
@@ -10,7 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * 1. Tạo bảng wp_hieucon_v1226_checklists nếu chưa tồn tại
+ * 1. Tạo / nâng cấp bảng wp_hieucon_v1226_checklists
  */
 function hieucon_install_v1226_checklist_table() {
     global $wpdb;
@@ -21,12 +21,17 @@ function hieucon_install_v1226_checklist_table() {
         id bigint(20) NOT NULL AUTO_INCREMENT,
         result_code varchar(64) NOT NULL DEFAULT '',
         share_url text DEFAULT NULL,
+        child_name varchar(120) NOT NULL DEFAULT '',
         child_age varchar(64) NOT NULL DEFAULT '',
         child_gender varchar(20) NOT NULL DEFAULT '',
         priority_groups varchar(255) NOT NULL DEFAULT '',
         scores_json text DEFAULT NULL,
         answers_json text DEFAULT NULL,
         zalo_clicked tinyint(1) NOT NULL DEFAULT 0,
+        expert_viewed tinyint(1) NOT NULL DEFAULT 0,
+        expert_viewed_at datetime DEFAULT NULL,
+        expert_view_count int(11) NOT NULL DEFAULT 0,
+        expert_device varchar(50) NOT NULL DEFAULT '',
         time_spent int(11) NOT NULL DEFAULT 0,
         device_info text DEFAULT NULL,
         created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -36,8 +41,86 @@ function hieucon_install_v1226_checklist_table() {
 
     require_once ABSPATH . 'wp-admin/includes/upgrade.php';
     dbDelta( $sql );
+
+    $cols = $wpdb->get_col( "SHOW COLUMNS FROM $table_name", 0 );
+    if ( is_array( $cols ) ) {
+        if ( ! in_array( 'child_name', $cols, true ) ) {
+            $wpdb->query( "ALTER TABLE $table_name ADD COLUMN child_name varchar(120) NOT NULL DEFAULT '' AFTER share_url" );
+        }
+        if ( ! in_array( 'expert_viewed', $cols, true ) ) {
+            $wpdb->query( "ALTER TABLE $table_name ADD COLUMN expert_viewed tinyint(1) NOT NULL DEFAULT 0 AFTER zalo_clicked" );
+        }
+        if ( ! in_array( 'expert_viewed_at', $cols, true ) ) {
+            $wpdb->query( "ALTER TABLE $table_name ADD COLUMN expert_viewed_at datetime DEFAULT NULL AFTER expert_viewed" );
+        }
+        if ( ! in_array( 'expert_view_count', $cols, true ) ) {
+            $wpdb->query( "ALTER TABLE $table_name ADD COLUMN expert_view_count int(11) NOT NULL DEFAULT 0 AFTER expert_viewed_at" );
+        }
+        if ( ! in_array( 'expert_device', $cols, true ) ) {
+            $wpdb->query( "ALTER TABLE $table_name ADD COLUMN expert_device varchar(50) NOT NULL DEFAULT '' AFTER expert_view_count" );
+        }
+    }
 }
 add_action( 'after_setup_theme', 'hieucon_install_v1226_checklist_table' );
+
+/**
+ * Helper: Đảm bảo bảng và cột mới luôn sẵn sàng
+ */
+function hieucon_v1226_ensure_table() {
+    global $wpdb;
+    $table_name = $wpdb->prefix . 'hieucon_v1226_checklists';
+    $cols       = $wpdb->get_col( "SHOW COLUMNS FROM $table_name", 0 );
+    if ( empty( $cols ) || ! in_array( 'expert_viewed', $cols, true ) || ! in_array( 'child_name', $cols, true ) ) {
+        hieucon_install_v1226_checklist_table();
+    }
+}
+
+/**
+ * Helper: Lấy / tạo mã kích hoạt thiết bị Chuyên gia
+ */
+function hieucon_v1226_get_expert_token( $regenerate = false ) {
+    $token = get_option( 'hieucon_v1226_expert_token', '' );
+    if ( $regenerate || empty( $token ) ) {
+        $token = wp_generate_password( 24, false, false );
+        update_option( 'hieucon_v1226_expert_token', $token, false );
+    }
+    return $token;
+}
+
+/**
+ * Helper: Tìm URL trang đang gắn template Bang Danh Gia V1226
+ */
+function hieucon_v1226_get_landing_url() {
+    $pages = get_pages( [
+        'meta_key'   => '_wp_page_template',
+        'meta_value' => 'page-templates/template-bang-danh-gia-v1226.php',
+        'number'     => 1,
+    ] );
+    if ( ! empty( $pages ) ) {
+        return get_permalink( $pages[0]->ID );
+    }
+    return home_url( '/bang-danh-gia/' );
+}
+
+/**
+ * Helper: Phân loại nhanh thiết bị từ User-Agent
+ */
+function hieucon_v1226_detect_device_label( $ua ) {
+    $ua = (string) $ua;
+    if ( stripos( $ua, 'iPhone' ) !== false || stripos( $ua, 'iPad' ) !== false ) {
+        return stripos( $ua, 'Zalo' ) !== false ? 'iPhone (Zalo)' : 'iPhone/iPad';
+    }
+    if ( stripos( $ua, 'Android' ) !== false ) {
+        return stripos( $ua, 'Zalo' ) !== false ? 'Android (Zalo)' : 'Android';
+    }
+    if ( stripos( $ua, 'Windows' ) !== false ) {
+        return 'Windows';
+    }
+    if ( stripos( $ua, 'Macintosh' ) !== false || stripos( $ua, 'Mac OS' ) !== false ) {
+        return 'Mac';
+    }
+    return 'Khác';
+}
 
 /**
  * 2. Đăng ký Submenu trong WP Admin (dưới menu gộp hieucon-checklist-main)
@@ -143,7 +226,7 @@ function hieucon_v1226_get_questions_schema() {
 }
 
 /**
- * 4. AJAX: Lưu kết quả (hoặc cập nhật trạng thái bấm Copy / Gửi Zalo)
+ * 4. AJAX: Lưu kết quả từ phụ huynh (hoặc cập nhật trạng thái bấm Copy / Gửi Zalo)
  */
 add_action( 'wp_ajax_hieucon_v1226_save_result', 'hieucon_ajax_v1226_save_result' );
 add_action( 'wp_ajax_nopriv_hieucon_v1226_save_result', 'hieucon_ajax_v1226_save_result' );
@@ -153,16 +236,11 @@ function hieucon_ajax_v1226_save_result() {
 
     global $wpdb;
     $table_name = $wpdb->prefix . 'hieucon_v1226_checklists';
-
-    // Đảm bảo bảng tồn tại nếu mới update theme
-    if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_name ) ) !== $table_name ) {
-        hieucon_install_v1226_checklist_table();
-    }
+    hieucon_v1226_ensure_table();
 
     $record_id    = isset( $_POST['record_id'] ) ? intval( $_POST['record_id'] ) : 0;
     $zalo_clicked = isset( $_POST['zalo_clicked'] ) ? ( intval( $_POST['zalo_clicked'] ) ? 1 : 0 ) : 0;
 
-    // Nếu chỉ cập nhật trạng thái đã bấm Copy/Zalo cho record vừa lưu
     if ( $record_id > 0 && $zalo_clicked === 1 && empty( $_POST['answers_json'] ) ) {
         $wpdb->update(
             $table_name,
@@ -176,6 +254,7 @@ function hieucon_ajax_v1226_save_result() {
 
     $result_code     = isset( $_POST['result_code'] ) ? sanitize_text_field( wp_unslash( $_POST['result_code'] ) ) : '';
     $share_url       = isset( $_POST['share_url'] ) ? esc_url_raw( wp_unslash( $_POST['share_url'] ) ) : '';
+    $child_name      = isset( $_POST['child_name'] ) ? sanitize_text_field( wp_unslash( $_POST['child_name'] ) ) : '';
     $child_age       = isset( $_POST['child_age'] ) ? sanitize_text_field( wp_unslash( $_POST['child_age'] ) ) : '';
     $child_gender    = isset( $_POST['child_gender'] ) ? sanitize_text_field( wp_unslash( $_POST['child_gender'] ) ) : '';
     $priority_groups = isset( $_POST['priority_groups'] ) ? sanitize_text_field( wp_unslash( $_POST['priority_groups'] ) ) : '';
@@ -198,6 +277,7 @@ function hieucon_ajax_v1226_save_result() {
             [
                 'result_code'     => $result_code,
                 'share_url'       => $share_url,
+                'child_name'      => $child_name,
                 'child_age'       => $child_age,
                 'child_gender'    => $child_gender,
                 'priority_groups' => $priority_groups,
@@ -207,7 +287,7 @@ function hieucon_ajax_v1226_save_result() {
                 'time_spent'      => $time_spent,
             ],
             [ 'id' => $record_id ],
-            [ '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d' ],
+            [ '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d' ],
             [ '%d' ]
         );
         wp_send_json_success( [ 'id' => $record_id ] );
@@ -218,6 +298,7 @@ function hieucon_ajax_v1226_save_result() {
         [
             'result_code'     => $result_code,
             'share_url'       => $share_url,
+            'child_name'      => $child_name,
             'child_age'       => $child_age,
             'child_gender'    => $child_gender,
             'priority_groups' => $priority_groups,
@@ -227,14 +308,168 @@ function hieucon_ajax_v1226_save_result() {
             'time_spent'      => $time_spent,
             'device_info'     => $device_info,
         ],
-        [ '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s' ]
+        [ '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s' ]
     );
 
     wp_send_json_success( [ 'id' => (int) $wpdb->insert_id ] );
 }
 
 /**
- * 5. Giao diện Trang Quản Trị WP Admin
+ * 5. AJAX: Lưu vết ngầm khi Chuyên gia mở xem link #kq-... (Win / Mac / Điện thoại)
+ */
+add_action( 'wp_ajax_hieucon_v1226_track_expert_view', 'hieucon_ajax_v1226_track_expert_view' );
+add_action( 'wp_ajax_nopriv_hieucon_v1226_track_expert_view', 'hieucon_ajax_v1226_track_expert_view' );
+
+function hieucon_ajax_v1226_track_expert_view() {
+    check_ajax_referer( 'hieucon_v1226_nonce', 'nonce' );
+
+    $saved_token   = hieucon_v1226_get_expert_token();
+    $client_token  = isset( $_POST['expert_token'] ) ? sanitize_text_field( wp_unslash( $_POST['expert_token'] ) ) : '';
+    $cookie_token  = isset( $_COOKIE['hcg_expert_token'] ) ? sanitize_text_field( wp_unslash( $_COOKIE['hcg_expert_token'] ) ) : '';
+    $is_wp_expert  = current_user_can( 'edit_posts' );
+    $is_token_ok   = ( $client_token !== '' && hash_equals( $saved_token, $client_token ) )
+                  || ( $cookie_token !== '' && hash_equals( $saved_token, $cookie_token ) );
+
+    if ( ! $is_wp_expert && ! $is_token_ok ) {
+        wp_send_json_error( [ 'message' => 'Not an expert device' ], 403 );
+    }
+
+    global $wpdb;
+    $table_name = $wpdb->prefix . 'hieucon_v1226_checklists';
+    hieucon_v1226_ensure_table();
+
+    $result_code   = isset( $_POST['result_code'] ) ? sanitize_text_field( wp_unslash( $_POST['result_code'] ) ) : '';
+    $share_url     = isset( $_POST['share_url'] ) ? esc_url_raw( wp_unslash( $_POST['share_url'] ) ) : '';
+    $device_ua     = isset( $_POST['device_info'] ) ? sanitize_text_field( wp_unslash( $_POST['device_info'] ) ) : ( $_SERVER['HTTP_USER_AGENT'] ?? '' );
+    $expert_device = hieucon_v1226_detect_device_label( $device_ua );
+    $now_mysql     = current_time( 'mysql' );
+
+    if ( $result_code === '' ) {
+        wp_send_json_error( [ 'message' => 'Missing result_code' ], 400 );
+    }
+
+    $existing = $wpdb->get_row( $wpdb->prepare(
+        "SELECT id, expert_view_count FROM $table_name WHERE result_code = %s ORDER BY id DESC LIMIT 1",
+        $result_code
+    ) );
+
+    if ( $existing ) {
+        $wpdb->update(
+            $table_name,
+            [
+                'expert_viewed'     => 1,
+                'expert_viewed_at'  => $now_mysql,
+                'expert_view_count' => intval( $existing->expert_view_count ) + 1,
+                'expert_device'     => $expert_device,
+            ],
+            [ 'id' => intval( $existing->id ) ],
+            [ '%d', '%s', '%d', '%s' ],
+            [ '%d' ]
+        );
+        wp_send_json_success( [ 'id' => intval( $existing->id ), 'mode' => 'updated' ] );
+    }
+
+    // Nếu chưa có trong DB (VD: khách làm offline rồi gửi link), tự giải mã & tạo bản ghi bù
+    $child_age       = isset( $_POST['child_age'] ) ? sanitize_text_field( wp_unslash( $_POST['child_age'] ) ) : '';
+    $child_gender    = isset( $_POST['child_gender'] ) ? sanitize_text_field( wp_unslash( $_POST['child_gender'] ) ) : '';
+    $priority_groups = isset( $_POST['priority_groups'] ) ? sanitize_text_field( wp_unslash( $_POST['priority_groups'] ) ) : '';
+    $raw_scores      = isset( $_POST['scores_json'] ) ? json_decode( wp_unslash( $_POST['scores_json'] ), true ) : [];
+    $raw_answers     = isset( $_POST['answers_json'] ) ? json_decode( wp_unslash( $_POST['answers_json'] ), true ) : [];
+    $clean_scores    = ( is_array( $raw_scores ) && count( $raw_scores ) === 8 ) ? array_map( 'intval', $raw_scores ) : [];
+    $clean_answers   = ( is_array( $raw_answers ) && count( $raw_answers ) === 40 ) ? array_map( 'intval', $raw_answers ) : [];
+
+    $wpdb->insert(
+        $table_name,
+        [
+            'result_code'       => $result_code,
+            'share_url'         => $share_url,
+            'child_age'         => $child_age,
+            'child_gender'      => $child_gender,
+            'priority_groups'   => $priority_groups,
+            'scores_json'       => wp_json_encode( $clean_scores ),
+            'answers_json'      => wp_json_encode( $clean_answers ),
+            'zalo_clicked'      => 1,
+            'expert_viewed'     => 1,
+            'expert_viewed_at'  => $now_mysql,
+            'expert_view_count' => 1,
+            'expert_device'     => $expert_device,
+        ],
+        [ '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s', '%d', '%s' ]
+    );
+
+    wp_send_json_success( [ 'id' => (int) $wpdb->insert_id, 'mode' => 'created_from_link' ] );
+}
+
+/**
+ * 6. Xuất CSV báo cáo Marketing
+ */
+add_action( 'admin_init', 'hieucon_v1226_handle_csv_export' );
+function hieucon_v1226_handle_csv_export() {
+    if ( ! isset( $_GET['page'], $_GET['action'] ) || $_GET['page'] !== 'hieucon-v1226-checklist' || $_GET['action'] !== 'export_csv' ) {
+        return;
+    }
+    if ( ! current_user_can( 'manage_options' ) ) {
+        return;
+    }
+    check_admin_referer( 'hieucon_v1226_export_csv' );
+
+    global $wpdb;
+    $table_name = $wpdb->prefix . 'hieucon_v1226_checklists';
+    hieucon_v1226_ensure_table();
+
+    $date_from = isset( $_GET['date_from'] ) ? sanitize_text_field( wp_unslash( $_GET['date_from'] ) ) : '';
+    $date_to   = isset( $_GET['date_to'] ) ? sanitize_text_field( wp_unslash( $_GET['date_to'] ) ) : '';
+    $status    = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : 'all';
+
+    $where  = [ '1=1' ];
+    $params = [];
+    if ( $date_from !== '' ) {
+        $where[]  = 'DATE(created_at) >= %s';
+        $params[] = $date_from;
+    }
+    if ( $date_to !== '' ) {
+        $where[]  = 'DATE(created_at) <= %s';
+        $params[] = $date_to;
+    }
+    if ( $status === 'expert_viewed' ) {
+        $where[] = 'expert_viewed = 1';
+    } elseif ( $status === 'zalo_clicked' ) {
+        $where[] = 'zalo_clicked = 1';
+    } elseif ( $status === 'view_only' ) {
+        $where[] = 'zalo_clicked = 0 AND expert_viewed = 0';
+    }
+
+    $where_sql = implode( ' AND ', $where );
+    $sql       = "SELECT * FROM $table_name WHERE $where_sql ORDER BY id DESC";
+    $rows      = $params ? $wpdb->get_results( $wpdb->prepare( $sql, $params ) ) : $wpdb->get_results( $sql );
+
+    header( 'Content-Type: text/csv; charset=UTF-8' );
+    header( 'Content-Disposition: attachment; filename="bao-cao-v1226-' . date( 'Y-m-d' ) . '.csv"' );
+    echo "\xEF\xBB\xBF";
+    $out = fopen( 'php://output', 'w' );
+    fputcsv( $out, [ 'ID', 'Thoi gian', 'Ten tre', 'Tuoi', 'Gioi tinh', 'Nhom uu tien', 'Bam gui Zalo', 'Chuyen gia da xem', 'Thoi gian CG xem', 'Thiet bi CG', 'Ma ket qua', 'Link ket qua' ] );
+    foreach ( $rows as $r ) {
+        fputcsv( $out, [
+            $r->id,
+            $r->created_at,
+            $r->child_name,
+            $r->child_age,
+            $r->child_gender,
+            $r->priority_groups,
+            $r->zalo_clicked ? 'Co' : 'Khong',
+            $r->expert_viewed ? 'Co' : 'Chua',
+            $r->expert_viewed_at ?: '',
+            $r->expert_device ?: '',
+            $r->result_code,
+            $r->share_url,
+        ] );
+    }
+    fclose( $out );
+    exit;
+}
+
+/**
+ * 7. Giao diện Trang Quản Trị WP Admin
  */
 function hieucon_v1226_checklist_admin_page() {
     if ( ! current_user_can( 'manage_options' ) ) {
@@ -243,9 +478,14 @@ function hieucon_v1226_checklist_admin_page() {
 
     global $wpdb;
     $table_name = $wpdb->prefix . 'hieucon_v1226_checklists';
+    hieucon_v1226_ensure_table();
 
-    if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_name ) ) !== $table_name ) {
-        hieucon_install_v1226_checklist_table();
+    // Đổi mã kích hoạt thiết bị chuyên gia nếu được yêu cầu
+    if ( isset( $_GET['action'], $_GET['_wpnonce'] ) && $_GET['action'] === 'regen_expert_token' ) {
+        if ( wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'hieucon_v1226_regen_token' ) ) {
+            hieucon_v1226_get_expert_token( true );
+            echo '<div class="notice notice-success is-dismissible"><p>Đã tạo mã kích hoạt thiết bị Chuyên gia mới. Vui lòng mở lại link mới trên 3 thiết bị (Win, Mac, Điện thoại).</p></div>';
+        }
     }
 
     // Xử lý xóa bản ghi
@@ -257,20 +497,43 @@ function hieucon_v1226_checklist_admin_page() {
         }
     }
 
-    // Phân trang & tìm kiếm
-    $search   = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
-    $paged    = isset( $_GET['paged'] ) ? max( 1, intval( $_GET['paged'] ) ) : 1;
-    $per_page = 25;
-    $offset   = ( $paged - 1 ) * $per_page;
+    $expert_token  = hieucon_v1226_get_expert_token();
+    $activate_url  = add_query_arg( 'hc_expert', $expert_token, hieucon_v1226_get_landing_url() );
+    $regen_url     = wp_nonce_url( admin_url( 'admin.php?page=hieucon-v1226-checklist&action=regen_expert_token' ), 'hieucon_v1226_regen_token' );
 
-    $where_sql = '1=1';
-    $params    = [];
+    // Bộ lọc
+    $search    = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
+    $date_from = isset( $_GET['date_from'] ) ? sanitize_text_field( wp_unslash( $_GET['date_from'] ) ) : '';
+    $date_to   = isset( $_GET['date_to'] ) ? sanitize_text_field( wp_unslash( $_GET['date_to'] ) ) : '';
+    $status    = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : 'all';
+    $paged     = isset( $_GET['paged'] ) ? max( 1, intval( $_GET['paged'] ) ) : 1;
+    $per_page  = 25;
+    $offset    = ( $paged - 1 ) * $per_page;
+
+    $where  = [ '1=1' ];
+    $params = [];
     if ( $search !== '' ) {
-        $like      = '%' . $wpdb->esc_like( $search ) . '%';
-        $where_sql = '(result_code LIKE %s OR child_age LIKE %s OR priority_groups LIKE %s)';
-        $params    = [ $like, $like, $like ];
+        $like     = '%' . $wpdb->esc_like( $search ) . '%';
+        $where[]  = '(result_code LIKE %s OR child_name LIKE %s OR child_age LIKE %s OR priority_groups LIKE %s)';
+        $params   = array_merge( $params, [ $like, $like, $like, $like ] );
+    }
+    if ( $date_from !== '' ) {
+        $where[]  = 'DATE(created_at) >= %s';
+        $params[] = $date_from;
+    }
+    if ( $date_to !== '' ) {
+        $where[]  = 'DATE(created_at) <= %s';
+        $params[] = $date_to;
+    }
+    if ( $status === 'expert_viewed' ) {
+        $where[] = 'expert_viewed = 1';
+    } elseif ( $status === 'zalo_clicked' ) {
+        $where[] = 'zalo_clicked = 1';
+    } elseif ( $status === 'view_only' ) {
+        $where[] = 'zalo_clicked = 0 AND expert_viewed = 0';
     }
 
+    $where_sql   = implode( ' AND ', $where );
     $total_items = $params
         ? (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $table_name WHERE $where_sql", $params ) )
         : (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table_name" );
@@ -278,10 +541,38 @@ function hieucon_v1226_checklist_admin_page() {
     $query_sql = "SELECT * FROM $table_name WHERE $where_sql ORDER BY id DESC LIMIT %d OFFSET %d";
     $rows      = $wpdb->get_results( $wpdb->prepare( $query_sql, array_merge( $params, [ $per_page, $offset ] ) ) );
 
-    $total_all    = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table_name" );
-    $total_zalo   = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table_name WHERE zalo_clicked = 1" );
-    $total_pages  = max( 1, (int) ceil( $total_items / $per_page ) );
-    $schema       = hieucon_v1226_get_questions_schema();
+    // Thống kê theo khoảng ngày đang lọc (hoặc toàn bộ)
+    $stat_where  = [ '1=1' ];
+    $stat_params = [];
+    if ( $date_from !== '' ) {
+        $stat_where[]  = 'DATE(created_at) >= %s';
+        $stat_params[] = $date_from;
+    }
+    if ( $date_to !== '' ) {
+        $stat_where[]  = 'DATE(created_at) <= %s';
+        $stat_params[] = $date_to;
+    }
+    $sw_sql       = implode( ' AND ', $stat_where );
+    $total_all    = $stat_params ? (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $table_name WHERE $sw_sql", $stat_params ) ) : (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table_name" );
+    $total_zalo   = $stat_params ? (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $table_name WHERE $sw_sql AND zalo_clicked = 1", $stat_params ) ) : (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table_name WHERE zalo_clicked = 1" );
+    $total_expert = $stat_params ? (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $table_name WHERE $sw_sql AND expert_viewed = 1", $stat_params ) ) : (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table_name WHERE expert_viewed = 1" );
+
+    $export_url = wp_nonce_url(
+        add_query_arg(
+            [
+                'page'      => 'hieucon-v1226-checklist',
+                'action'    => 'export_csv',
+                'date_from' => $date_from,
+                'date_to'   => $date_to,
+                'status'    => $status,
+            ],
+            admin_url( 'admin.php' )
+        ),
+        'hieucon_v1226_export_csv'
+    );
+
+    $total_pages = max( 1, (int) ceil( $total_items / $per_page ) );
+    $schema      = hieucon_v1226_get_questions_schema();
     ?>
     <div class="wrap">
         <h1 style="display:flex;align-items:center;gap:10px;">
@@ -289,16 +580,20 @@ function hieucon_v1226_checklist_admin_page() {
         </h1>
 
         <style>
-            .v1226-stats { display:flex; gap:16px; flex-wrap:wrap; margin:16px 0 20px; }
-            .v1226-stat { background:#fff; border:1px solid #dcdcde; border-radius:8px; padding:14px 20px; min-width:190px; }
+            .v1226-stats { display:flex; gap:14px; flex-wrap:wrap; margin:16px 0 20px; }
+            .v1226-stat { background:#fff; border:1px solid #dcdcde; border-radius:8px; padding:14px 18px; min-width:185px; }
+            .v1226-stat.highlight { border-color:#16a34a; background:#f0fdf4; }
             .v1226-stat b { display:block; font-size:24px; color:#002795; line-height:1.2; margin-top:4px; }
-            .v1226-decoder { background:#fff; border:1px solid #c3c4c7; border-left:4px solid #002795; border-radius:6px; padding:14px 18px; margin-bottom:20px; }
-            .v1226-decoder-row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
-            .v1226-decoder input { flex:1; min-width:260px; max-width:620px; }
+            .v1226-stat.highlight b { color:#15803d; }
+            .v1226-box { background:#fff; border:1px solid #c3c4c7; border-left:4px solid #002795; border-radius:6px; padding:14px 18px; margin-bottom:16px; }
+            .v1226-box.expert { border-left-color:#16a34a; }
+            .v1226-row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; align-items:center; }
+            .v1226-row input[type="text"] { flex:1; min-width:260px; max-width:620px; }
             .v1226-badge { display:inline-block; padding:2px 8px; border-radius:99px; font-size:11px; font-weight:700; }
             .v1226-lv0 { background:#eef2ff; color:#334155; }
             .v1226-lv1 { background:#fef3c7; color:#92400e; }
             .v1226-lv2 { background:#fee2e2; color:#991b1b; }
+            .v1226-ok  { background:#dcfce7; color:#166534; }
             .v1226-scores { display:flex; flex-wrap:wrap; gap:4px; }
             .v1226-modal-bg { display:none; position:fixed; inset:0; background:rgba(15,23,42,.55); z-index:99999; align-items:center; justify-content:center; padding:20px; }
             .v1226-modal-bg.open { display:flex; }
@@ -311,25 +606,51 @@ function hieucon_v1226_checklist_admin_page() {
             .v1226-q-row:last-child { border-bottom:0; }
         </style>
 
+        <!-- Phễu thống kê Marketing -->
         <div class="v1226-stats">
-            <div class="v1226-stat">Tổng lượt hoàn thành <b><?php echo esc_html( number_format_i18n( $total_all ) ); ?></b></div>
-            <div class="v1226-stat">Đã bấm Copy / Gửi Zalo <b><?php echo esc_html( number_format_i18n( $total_zalo ) ); ?></b></div>
-            <div class="v1226-stat">Tỷ lệ tương tác gửi <b><?php echo $total_all > 0 ? esc_html( round( ( $total_zalo / $total_all ) * 100 ) ) : 0; ?>%</b></div>
+            <div class="v1226-stat">Tổng hoàn thành khảo sát <b><?php echo esc_html( number_format_i18n( $total_all ) ); ?></b></div>
+            <div class="v1226-stat">Bấm nút Copy / Gửi Zalo <b><?php echo esc_html( number_format_i18n( $total_zalo ) ); ?></b></div>
+            <div class="v1226-stat highlight">Chuyên gia đã xem (Lead thật) <b><?php echo esc_html( number_format_i18n( $total_expert ) ); ?></b></div>
+            <div class="v1226-stat">Tỷ lệ Chuyên gia tiếp nhận <b><?php echo $total_all > 0 ? esc_html( round( ( $total_expert / $total_all ) * 100 ) ) : 0; ?>%</b></div>
         </div>
 
-        <div class="v1226-decoder">
+        <!-- Thiết lập 3 thiết bị Chuyên gia -->
+        <div class="v1226-box expert">
+            <strong>Thiết lập nhận diện 3 thiết bị Chuyên gia (Win / Mac / Điện thoại — không cần đăng nhập lại WP Admin)</strong>
+            <p style="margin:4px 0 6px;color:#475569;font-size:13px;">
+                Mở link dưới đây <strong>1 lần duy nhất</strong> trên trình duyệt máy Win, máy Mac, và gửi vào <em>Cloud của tôi</em> trên Zalo để bấm mở 1 lần trong app Zalo trên Điện thoại. Từ đó về sau, mỗi khi chuyên gia mở link <code>#kq-...</code> từ khách, hệ thống tự động đánh dấu <strong>Chuyên gia đã xem</strong>.
+            </p>
+            <div class="v1226-row">
+                <input type="text" id="v1226-activate-url" class="regular-text" readonly value="<?php echo esc_attr( $activate_url ); ?>" />
+                <button type="button" class="button button-primary" id="v1226-copy-activate">Copy link kích hoạt</button>
+                <a href="<?php echo esc_url( $regen_url ); ?>" class="button" onclick="return confirm('Tạo mã mới sẽ hủy hiệu lực của link kích hoạt cũ trên các thiết bị. Tiếp tục?');">Đổi mã mới</a>
+            </div>
+        </div>
+
+        <!-- Giải mã nhanh #kq- -->
+        <div class="v1226-box">
             <strong>Giải mã nhanh link <code>#kq-...</code> từ Zalo</strong>
-            <div class="v1226-decoder-row">
+            <div class="v1226-row">
                 <input type="text" id="v1226-hash-input" class="regular-text" placeholder="Dán link đầy đủ (https://.../#kq-...) hoặc chuỗi kq-..." />
                 <button type="button" class="button button-primary" id="v1226-decode-btn">Giải mã &amp; Xem chi tiết</button>
             </div>
         </div>
 
-        <form method="get" style="margin-bottom:14px; display:flex; gap:8px;">
+        <!-- Bộ lọc & Xuất CSV -->
+        <form method="get" style="margin-bottom:14px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <input type="hidden" name="page" value="hieucon-v1226-checklist" />
-            <input type="search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="Tìm theo mã kq-, tuổi hoặc nhóm ưu tiên..." class="regular-text" />
-            <button type="submit" class="button">Tìm kiếm</button>
-            <?php if ( $search !== '' ) : ?>
+            <input type="search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="Tìm tên trẻ, mã kq-, tuổi, nhóm..." style="min-width:220px;" />
+            <label>Từ: <input type="date" name="date_from" value="<?php echo esc_attr( $date_from ); ?>" /></label>
+            <label>Đến: <input type="date" name="date_to" value="<?php echo esc_attr( $date_to ); ?>" /></label>
+            <select name="status">
+                <option value="all" <?php selected( $status, 'all' ); ?>>Tất cả trạng thái</option>
+                <option value="expert_viewed" <?php selected( $status, 'expert_viewed' ); ?>>Chuyên gia đã xem (Lead thật)</option>
+                <option value="zalo_clicked" <?php selected( $status, 'zalo_clicked' ); ?>>Đã bấm Copy / Gửi Zalo</option>
+                <option value="view_only" <?php selected( $status, 'view_only' ); ?>>Chỉ xem kết quả</option>
+            </select>
+            <button type="submit" class="button">Lọc dữ liệu</button>
+            <a href="<?php echo esc_url( $export_url ); ?>" class="button button-secondary">Xuất CSV Marketing</a>
+            <?php if ( $search !== '' || $date_from !== '' || $date_to !== '' || $status !== 'all' ) : ?>
                 <a href="<?php echo esc_url( admin_url( 'admin.php?page=hieucon-v1226-checklist' ) ); ?>" class="button">Xóa lọc</a>
             <?php endif; ?>
         </form>
@@ -337,18 +658,18 @@ function hieucon_v1226_checklist_admin_page() {
         <table class="wp-list-table widefat fixed striped">
             <thead>
                 <tr>
-                    <th style="width:55px;">ID</th>
-                    <th style="width:140px;">Thời gian</th>
-                    <th style="width:120px;">Trẻ</th>
-                    <th style="width:170px;">Nhóm ưu tiên</th>
+                    <th style="width:52px;">ID</th>
+                    <th style="width:130px;">Thời gian</th>
+                    <th style="width:140px;">Thông tin trẻ</th>
+                    <th style="width:155px;">Nhóm ưu tiên</th>
                     <th>Điểm 8 nhóm (0–10)</th>
-                    <th style="width:100px;">Gửi Zalo</th>
-                    <th style="width:210px;">Thao tác</th>
+                    <th style="width:155px;">Trạng thái / Lưu vết</th>
+                    <th style="width:205px;">Thao tác</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if ( empty( $rows ) ) : ?>
-                    <tr><td colspan="7">Chưa có lượt đánh giá nào được ghi nhận.</td></tr>
+                    <tr><td colspan="7">Chưa có lượt đánh giá nào phù hợp.</td></tr>
                 <?php else : ?>
                     <?php foreach ( $rows as $row ) :
                         $scores  = json_decode( $row->scores_json, true ) ?: [];
@@ -363,12 +684,14 @@ function hieucon_v1226_checklist_admin_page() {
                             <td>
                                 <?php echo esc_html( date_i18n( 'd/m/Y H:i', strtotime( $row->created_at ) ) ); ?>
                                 <?php if ( $row->time_spent > 0 ) : ?>
-                                    <br><small style="color:#64748b;">Thời gian: <?php echo esc_html( $row->time_spent ); ?>s</small>
+                                    <br><small style="color:#64748b;">Làm trong <?php echo esc_html( $row->time_spent ); ?>s</small>
                                 <?php endif; ?>
                             </td>
                             <td>
-                                <strong><?php echo esc_html( $row->child_age ?: '—' ); ?></strong><br>
-                                <span><?php echo esc_html( $row->child_gender ?: '—' ); ?></span>
+                                <?php if ( ! empty( $row->child_name ) ) : ?>
+                                    <strong><?php echo esc_html( $row->child_name ); ?></strong><br>
+                                <?php endif; ?>
+                                <span><?php echo esc_html( ( $row->child_age ?: '—' ) . ' · ' . ( $row->child_gender ?: '—' ) ); ?></span>
                             </td>
                             <td>
                                 <?php if ( $row->priority_groups ) : ?>
@@ -390,10 +713,21 @@ function hieucon_v1226_checklist_admin_page() {
                                 </div>
                             </td>
                             <td>
-                                <?php if ( (int) $row->zalo_clicked === 1 ) : ?>
-                                    <span class="v1226-badge v1226-lv1">Đã bấm gửi</span>
+                                <?php if ( (int) $row->expert_viewed === 1 ) : ?>
+                                    <span class="v1226-badge v1226-ok">Chuyên gia đã xem</span>
+                                    <br><small style="color:#166534;">
+                                        <?php echo esc_html( $row->expert_device ?: 'Thiết bị CG' ); ?>
+                                        <?php if ( $row->expert_viewed_at ) : ?>
+                                            · <?php echo esc_html( date_i18n( 'd/m H:i', strtotime( $row->expert_viewed_at ) ) ); ?>
+                                        <?php endif; ?>
+                                        <?php if ( (int) $row->expert_view_count > 1 ) : ?>
+                                            (<?php echo esc_html( $row->expert_view_count ); ?> lần)
+                                        <?php endif; ?>
+                                    </small>
+                                <?php elseif ( (int) $row->zalo_clicked === 1 ) : ?>
+                                    <span class="v1226-badge v1226-lv1">Đã bấm gửi Zalo</span>
                                 <?php else : ?>
-                                    <span style="color:#94a3b8;font-size:12px;">Chỉ xem</span>
+                                    <span style="color:#94a3b8;font-size:12px;">Chỉ xem kết quả</span>
                                 <?php endif; ?>
                             </td>
                             <td>
@@ -401,6 +735,7 @@ function hieucon_v1226_checklist_admin_page() {
                                     class="button button-small button-primary v1226-view-btn"
                                     data-meta="<?php echo esc_attr( wp_json_encode( [
                                         'id'     => $row->id,
+                                        'name'   => $row->child_name,
                                         'age'    => $row->child_age,
                                         'gender' => $row->child_gender,
                                         'date'   => date_i18n( 'd/m/Y H:i', strtotime( $row->created_at ) ),
@@ -459,8 +794,20 @@ function hieucon_v1226_checklist_admin_page() {
         const modalBody = document.getElementById('v1226-modal-body');
         const modalTitle = document.getElementById('v1226-modal-title');
 
+        document.getElementById('v1226-copy-activate').addEventListener('click', () => {
+            const inp = document.getElementById('v1226-activate-url');
+            inp.select();
+            navigator.clipboard?.writeText(inp.value).then(() => {
+                alert('Đã copy link kích hoạt! Hãy mở link này 1 lần trên Win, Mac và trong app Zalo trên Điện thoại.');
+            }).catch(() => {
+                document.execCommand('copy');
+                alert('Đã copy link kích hoạt!');
+            });
+        });
+
         function renderDetail(meta, scores, answers) {
-            modalTitle.textContent = (meta.id ? 'Hồ sơ #' + meta.id + ' — ' : 'Giải mã kết quả — ') + (meta.age || '—') + ' | ' + (meta.gender || '—') + ' (' + (meta.date || '') + ')';
+            const namePart = meta.name ? (meta.name + ' — ') : '';
+            modalTitle.textContent = (meta.id ? 'Hồ sơ #' + meta.id + ' — ' : 'Giải mã kết quả — ') + namePart + (meta.age || '—') + ' | ' + (meta.gender || '—') + ' (' + (meta.date || '') + ')';
             let html = '';
             if (meta.url) {
                 html += '<p style="margin-top:0;"><strong>Link biểu đồ:</strong> <a href="' + meta.url + '" target="_blank" rel="noopener">' + meta.url + '</a></p>';
