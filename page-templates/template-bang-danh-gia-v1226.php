@@ -39,8 +39,8 @@ html {scroll-behavior:auto}
 #bdg-v1226-app .steps i {width:6px}
 }
 #bdg-v1226-app .logo b {color:var(--yel)}
-#bdg-v1226-app .steps {display:flex;gap:5px;align-items:center}
-#bdg-v1226-app .steps i {width:22px;height:6px;border-radius:9px;background:var(--line)}
+#bdg-v1226-app .steps {display:flex;gap:5px;align-items:center;flex-shrink:0}
+#bdg-v1226-app .steps i {display:block;width:22px;height:6px;border-radius:9px;background:var(--line);flex-shrink:0}
 #bdg-v1226-app .steps i.on {background:var(--yel)}
 @media(max-width:600px) {
 #bdg-v1226-app .steps i {width:12px}
@@ -201,6 +201,14 @@ html {scroll-behavior:auto}
   background: var(--blue);
   color: #fff;
   border-bottom: 1px solid var(--line);
+}
+body.has-fixed-header #bdg-v1226-app .top-progress-bar {
+  padding-top: calc(var(--header-height-mobile, 60px) + var(--header-fixed-offset-mobile, 12px) + 10px);
+}
+@media (min-width: 1024px) {
+  body.has-fixed-header #bdg-v1226-app .top-progress-bar {
+    padding-top: calc(var(--header-height-desktop, 72px) + var(--header-fixed-offset-desktop, 16px) + 12px);
+  }
 }
 #bdg-v1226-app .top-progress-bar .wrap {
   display: flex;
