@@ -191,7 +191,7 @@ html {scroll-behavior:auto}
 #bdg-v1226-app .acts {display:grid;gap:12px;max-width:420px;margin:0 auto}
 #bdg-v1226-app .acts .btn {width:100%;min-height:56px;font-size:18px}
 #bdg-v1226-app .zalo {background:#0068FF;border-color:#0068FF;color:#fff}
-#bdg-v1226-app .msg {font-size:15px;color:var(--blue);font-weight:700;margin:2px 0 0}
+#bdg-v1226-app .msg {font-size:14px;line-height:1.5;color:var(--ink);font-weight:700;margin:4px 0 0;background:#FFF9E6;border:1.5px solid var(--yel);border-radius:12px;padding:10px 14px;text-align:left}
 #bdg-v1226-app .msg:empty {display:none}
 #bdg-v1226-app .lnk {width:100%;font:600 14px Nunito,sans-serif;padding:10px 12px;border:1px solid var(--bd);border-radius:10px;color:var(--ink);background:#fff}
 #bdg-v1226-app .thanks {margin:36px auto 0;max-width:520px;background:#fff;border:1px solid var(--bd);border-radius:16px;padding:24px}
@@ -467,15 +467,22 @@ function saveResult(zaloClicked){
 function setView(){$('rb').hidden=view;$('go11').hidden=view;$('cta2').hidden=view;$('fresh').hidden=!view}
 async function copyShareLink(fromZalo){
  if(!view)saveResult(true);
+ const sc=scores(),tp=top2(sc);
+ const prioTxt=tp.length?tp.map(x=>G[x.i].name).join(', '):'Chưa có nhóm cần ưu tiên';
+ const infoTxt=[ageTxt(),sex].filter(Boolean).join(' - ')||'Chưa rõ';
  const url=shareBase()+'#'+code(),m=$('msg'),l=$('lnk');
+ const shareText=`Phiếu kết quả đánh giá (${infoTxt}):\n• Nhóm ưu tiên: ${prioTxt}\n• Xem biểu đồ chi tiết: ${url}`;
  l.value=url;
+ const okMsg=fromZalo
+  ?'Đã sao chép phiếu kết quả! Vào Zalo ba mẹ chỉ cần nhấn giữ ô chat → Dán → Gửi.'
+  :'Đã sao chép phiếu kết quả! Ba mẹ bấm Gửi kết quả rồi dán vào tin nhắn Zalo.';
  try{
-  await navigator.clipboard.writeText(url);
+  await navigator.clipboard.writeText(shareText);
   l.hidden=true;
-  m.textContent=fromZalo?'Đã tự động copy link kết quả — ba mẹ chỉ cần dán (Paste) vào khung chat Zalo nhé!':'Đã copy kết quả. Ba mẹ bấm Gửi kết quả rồi dán vào tin nhắn Zalo.';
+  m.textContent=okMsg;
  }catch(e){
   l.hidden=false;l.focus();l.select();
-  try{document.execCommand('copy');l.hidden=true;m.textContent=fromZalo?'Đã tự động copy link kết quả — ba mẹ chỉ cần dán vào Zalo nhé!':'Đã copy kết quả. Ba mẹ bấm Gửi kết quả rồi dán vào tin nhắn Zalo.';}
+  try{document.execCommand('copy');l.hidden=true;m.textContent=okMsg;}
   catch(_){m.textContent='Ba mẹ bấm giữ vào link dưới đây để copy.';}
  }
 }
