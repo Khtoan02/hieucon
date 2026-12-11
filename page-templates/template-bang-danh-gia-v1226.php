@@ -245,24 +245,14 @@ body.has-fixed-header #bdg-v1226-app .top-progress-bar {
 #bdg-v1226-app .top-progress-bar .wrap {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
-  gap: 12px;
-}
-#bdg-v1226-app .top-progress-label {
-  font-size: 13px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: .04em;
-  color: var(--soft);
-  white-space: nowrap;
+  justify-content: center;
+  min-height: 32px;
 }
 </style>
 
 <div id="bdg-v1226-app">
   <div class="top-progress-bar">
     <div class="wrap">
-      <div class="top-progress-label">Tiến trình đánh giá</div>
       <div class="steps" id="steps" aria-hidden="true"></div>
     </div>
   </div>
