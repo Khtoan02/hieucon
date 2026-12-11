@@ -753,7 +753,7 @@ function hieucon_v1226_checklist_admin_page() {
                                 <?php if ( $row->priority_groups ) : ?>
                                     <span class="v1226-badge v1226-lv2"><?php echo esc_html( $row->priority_groups ); ?></span>
                                 <?php else : ?>
-                                    <span class="v1226-badge v1226-lv0">Ổn định</span>
+                                    <span class="v1226-badge v1226-lv0">Ít dấu hiệu</span>
                                 <?php endif; ?>
                             </td>
                             <td>
@@ -873,7 +873,7 @@ function hieucon_v1226_checklist_admin_page() {
             SCHEMA.forEach((grp, gi) => {
                 const sc = scores[gi] !== undefined ? scores[gi] : 0;
                 const lv = sc >= 7 ? 2 : (sc >= 4 ? 1 : 0);
-                const lvLabel = lv === 2 ? 'Ưu tiên hỗ trợ' : (lv === 1 ? 'Cần theo dõi' : 'Ổn định');
+                const lvLabel = lv === 2 ? 'Cần ưu tiên' : (lv === 1 ? 'Cần theo dõi' : 'Ít dấu hiệu');
                 html += '<div class="v1226-grp"><div class="v1226-grp-h"><span>' + (gi + 1) + '. ' + grp.name + '</span><span class="v1226-badge ' + LV_CLS[lv] + '">' + sc + '/10 — ' + lvLabel + '</span></div>';
                 grp.q.forEach((qText, qi) => {
                     const ans = answers[gi * 5 + qi] !== undefined ? answers[gi * 5 + qi] : 0;

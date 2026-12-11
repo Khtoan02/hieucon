@@ -392,7 +392,7 @@ $('steps').innerHTML='<i></i>'.repeat(12);
 const scores=()=>G.map((_,gi)=>A.slice(gi*5,gi*5+5).reduce((s,v)=>s+Math.max(v,0),0));
 const freq=i=>A.slice(i*5,i*5+5).filter(v=>v===2).length;
 const lvl=v=>v>=7?2:v>=4?1:0;
-const LVN=['Ổn định','Cần theo dõi','Ưu tiên hỗ trợ'],LVC=['#9FB2EE','#FFD154','#FF9A80'];
+const LVN=['Ít dấu hiệu','Cần theo dõi','Cần ưu tiên'],LVC=['#9FB2EE','#FFD154','#FF9A80'];
 const top2=sc=>sc.map((s,i)=>({s,i,f:freq(i)})).filter(x=>x.s>=4).sort((a,b)=>b.s-a.s||b.f-a.f||a.i-b.i).slice(0,2);
 const today=()=>{const d=new Date();return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear()};
 
