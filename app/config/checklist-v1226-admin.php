@@ -271,7 +271,14 @@ function hieucon_ajax_v1226_save_result() {
     $clean_scores  = array_map( static function ( $v ) { return max( 0, min( 10, intval( $v ) ) ); }, $raw_scores );
     $clean_answers = array_map( static function ( $v ) { return max( 0, min( 2, intval( $v ) ) ); }, $raw_answers );
 
+    $existing_id = 0;
     if ( $record_id > 0 ) {
+        $existing_id = $record_id;
+    } elseif ( $result_code !== '' ) {
+        $existing_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $table_name WHERE result_code = %s ORDER BY id DESC LIMIT 1", $result_code ) );
+    }
+
+    if ( $existing_id > 0 ) {
         $wpdb->update(
             $table_name,
             [
@@ -286,11 +293,11 @@ function hieucon_ajax_v1226_save_result() {
                 'zalo_clicked'    => $zalo_clicked,
                 'time_spent'      => $time_spent,
             ],
-            [ 'id' => $record_id ],
+            [ 'id' => $existing_id ],
             [ '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d' ],
             [ '%d' ]
         );
-        wp_send_json_success( [ 'id' => $record_id ] );
+        wp_send_json_success( [ 'id' => $existing_id ] );
     }
 
     $wpdb->insert(
@@ -398,6 +405,55 @@ function hieucon_ajax_v1226_track_expert_view() {
     );
 
     wp_send_json_success( [ 'id' => (int) $wpdb->insert_id, 'mode' => 'created_from_link' ] );
+}
+
+/**
+ * 5b. Định tuyến URL sạch /<slug-trang>/yyyy-mm-dd-xxxxxx (không cần #)
+ */
+add_action( 'template_redirect', 'hieucon_v1226_handle_slug_route', 1 );
+function hieucon_v1226_handle_slug_route() {
+    if ( is_admin() ) {
+        return;
+    }
+    $req_path = trim( (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH ), '/' );
+    if ( preg_match( '#^(.+)/(\d{4}-\d{2}-\d{2}-[a-z0-9]{6})$#i', $req_path, $m ) ) {
+        $parent_path = $m[1];
+        $code        = strtolower( $m[2] );
+        $page        = get_page_by_path( $parent_path );
+        if ( $page && get_post_meta( $page->ID, '_wp_page_template', true ) === 'page-templates/template-bang-danh-gia-v1226.php' ) {
+            global $wp_query, $post;
+            status_header( 200 );
+            $wp_query->is_404            = false;
+            $wp_query->is_page           = true;
+            $wp_query->is_singular       = true;
+            $wp_query->queried_object    = $page;
+            $wp_query->queried_object_id = $page->ID;
+            $post                        = $page;
+            setup_postdata( $post );
+            if ( ! defined( 'HIEUCON_V1226_RESULT_CODE' ) ) {
+                define( 'HIEUCON_V1226_RESULT_CODE', $code );
+            }
+            include get_template_directory() . '/page-templates/template-bang-danh-gia-v1226.php';
+            exit;
+        }
+    }
+}
+
+/**
+ * 5c. Helper: Lấy bản ghi kết quả theo mã yyyy-mm-dd-xxxxxx
+ */
+function hieucon_v1226_get_result_by_code( $code ) {
+    global $wpdb;
+    $table_name = $wpdb->prefix . 'hieucon_v1226_checklists';
+    hieucon_v1226_ensure_table();
+    $code = strtolower( sanitize_text_field( $code ) );
+    if ( $code === '' ) {
+        return null;
+    }
+    return $wpdb->get_row( $wpdb->prepare(
+        "SELECT * FROM $table_name WHERE result_code = %s ORDER BY id DESC LIMIT 1",
+        $code
+    ) );
 }
 
 /**
@@ -627,12 +683,12 @@ function hieucon_v1226_checklist_admin_page() {
             </div>
         </div>
 
-        <!-- Giải mã nhanh #kq- -->
+        <!-- Giải mã nhanh mã kết quả -->
         <div class="v1226-box">
-            <strong>Giải mã nhanh link <code>#kq-...</code> từ Zalo</strong>
+            <strong>Tra cứu / Giải mã nhanh link kết quả</strong>
             <div class="v1226-row">
-                <input type="text" id="v1226-hash-input" class="regular-text" placeholder="Dán link đầy đủ (https://.../#kq-...) hoặc chuỗi kq-..." />
-                <button type="button" class="button button-primary" id="v1226-decode-btn">Giải mã &amp; Xem chi tiết</button>
+                <input type="text" id="v1226-hash-input" class="regular-text" placeholder="Dán link (https://.../2026-12-11-xxxxxx) hoặc mã 2026-12-11-xxxxxx..." />
+                <button type="button" class="button button-primary" id="v1226-decode-btn">Xem chi tiết</button>
             </div>
         </div>
 
@@ -841,6 +897,16 @@ function hieucon_v1226_checklist_admin_page() {
 
         document.getElementById('v1226-decode-btn').addEventListener('click', () => {
             const raw = (document.getElementById('v1226-hash-input').value || '').trim();
+            const newMatch = raw.match(/(\d{4}-\d{2}-\d{2}-[a-z0-9]{6})/i);
+            if (newMatch) {
+                const targetCode = newMatch[1].toLowerCase();
+                const btn = Array.from(document.querySelectorAll('.v1226-view-btn')).find(b => {
+                    try { return (JSON.parse(b.dataset.meta || '{}').code || '').toLowerCase() === targetCode; } catch (e) { return false; }
+                });
+                if (btn) { btn.click(); return; }
+                window.location.href = '<?php echo esc_url( admin_url( 'admin.php?page=hieucon-v1226-checklist' ) ); ?>&s=' + encodeURIComponent(targetCode);
+                return;
+            }
             const hashMatch = raw.match(/(?:#)?(kq-[0-9a-z]{1,14}-[0-9a-z]{2}[nux][0-9a-z]{3,5})/i);
             if (!hashMatch) {
                 alert('Không tìm thấy mã #kq-... hợp lệ trong chuỗi bạn dán.');

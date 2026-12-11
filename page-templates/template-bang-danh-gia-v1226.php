@@ -7,6 +7,32 @@
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
+
+$hc_req_code = '';
+if ( defined( 'HIEUCON_V1226_RESULT_CODE' ) ) {
+    $hc_req_code = HIEUCON_V1226_RESULT_CODE;
+} elseif ( isset( $_GET['kq'] ) && preg_match( '/^\d{4}-\d{2}-\d{2}-[a-z0-9]{6}$/i', sanitize_text_field( wp_unslash( $_GET['kq'] ) ) ) ) {
+    $hc_req_code = strtolower( sanitize_text_field( wp_unslash( $_GET['kq'] ) ) );
+}
+
+$hc_preload_data = null;
+if ( $hc_req_code !== '' && function_exists( 'hieucon_v1226_get_result_by_code' ) ) {
+    $hc_row = hieucon_v1226_get_result_by_code( $hc_req_code );
+    if ( $hc_row ) {
+        $hc_answers = json_decode( $hc_row->answers_json, true );
+        if ( is_array( $hc_answers ) && count( $hc_answers ) === 40 ) {
+            $hc_preload_data = [
+                'code'      => $hc_row->result_code,
+                'childName' => $hc_row->child_name,
+                'age'       => $hc_row->child_age,
+                'sex'       => $hc_row->child_gender,
+                'evalDate'  => date_i18n( 'd/m/Y', strtotime( $hc_row->created_at ) ),
+                'answers'   => array_map( 'intval', $hc_answers ),
+            ];
+        }
+    }
+}
+
 get_header();
 ?>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -403,7 +429,7 @@ function drawResult(){
  G.forEach((g,i)=>{const[x,y]=pt(i,R+24),c=Math.cos(-Math.PI/2+i*Math.PI/4),an=Math.abs(c)<.2?'middle':c>0?'start':'end',L=lvl(sc[i]);
   s+=`<text x="${x}" y="${y+5}" text-anchor="${an}" font-family="Nunito,sans-serif" font-size="15" font-weight="${L?800:600}" fill="${L?LVC[L]:'#DCE4FF'}">${g.name}</text>`});
  $('radar').innerHTML=s;
- $('mAge').textContent=ageTxt()||'—';$('mSex').textContent=sex||'—';$('mDate').textContent=evalDay!==null?fmtDay(evalDay):today();
+ $('mAge').textContent=ageTxt()||'—';$('mSex').textContent=sex||'—';$('mDate').textContent=evalDateStr||(evalDay!==null?fmtDay(evalDay):today());
  const rt=$('rtop');rt.classList.toggle('none',!tp.length);rt.innerHTML=tp.length?tp.map(x=>'<span style="color:'+LVC[lvl(x.s)]+'">'+G[x.i].name+'</span>').join('<b aria-hidden="true">|</b>'):'Chưa có nhóm nào cần ưu tiên';
  $('ctaTxt').textContent='Nhiều khó khăn về hành vi và giao tiếp có thể bắt nguồn từ những vấn đề sức khỏe chưa được nhận diện. Hãy gửi kết quả này cho chúng tôi để cùng phân tích sâu '+(tp.length?'nhóm '+tp.map(x=>G[x.i].name).join(' và '):'các nhóm vấn đề của trẻ')+', từ đó có hướng theo dõi và hỗ trợ phù hợp nhất cho trẻ.';
  $('rows').innerHTML='<div class="lg" aria-hidden="true">'+LVN.map((n,k)=>`<span><i style="background:${LVC[k]}"></i>${n}</span>`).join('')+'</div>'+
@@ -431,17 +457,33 @@ document.addEventListener('click',e=>{
 $('qb').addEventListener('click',()=>show(step-1));
 $('qn').addEventListener('click',()=>show(step+1));
 $('rb').addEventListener('click',()=>show(9));
-$('again').addEventListener('click',()=>{A=new Array(40).fill(-1);childName='';age='';sex='';store();show(0)});
+$('again').addEventListener('click',()=>{A=new Array(40).fill(-1);childName='';age='';sex='';sessionCode='';savedRecordId=0;lastSavedCode='';store();show(0)});
 
-let view=false,evalDay=null;
+let view=false,evalDay=null,evalDateStr='',sessionCode='';
+const PRELOAD_RESULT=<?php echo wp_json_encode( $hc_preload_data ); ?>;
 const dayNum=d=>Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5);
 const fmtDay=n=>{const d=new Date(n*864e5);return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0')+'/'+d.getUTCFullYear()};
 function ageCode(){const a=age.toLowerCase(),m=a.match(/(\d{1,3})\s*tháng/),ns=a.match(/\d{1,3}/g)||[];let mo=0;
  if(m){mo=+m[1];const y=a.slice(0,m.index).match(/\d{1,2}/);if(y)mo+=12*+y[0]}else if(ns.length)mo=12*+ns[0];
  return Math.min(mo,1295)}
 const ageFrom=mo=>{const y=Math.floor(mo/12),r=mo%12;return [y?y+' tuổi':'',r?r+' tháng':''].filter(Boolean).join(' ')};
-function code(){let n=0n;for(const v of A)n=n*3n+BigInt(Math.max(v,0));
- return 'kq-'+n.toString(36)+'-'+ageCode().toString(36).padStart(2,'0')+(sex==='Nam'?'n':sex==='Nữ'?'u':'x')+dayNum(new Date()).toString(36)}
+function makeRandomCode(){
+ const d=new Date();
+ const ymd=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+ const chars='abcdefghijkmnpqrstuvwxyz23456789';
+ let rnd='';
+ if(window.crypto&&crypto.getRandomValues){
+  const arr=new Uint32Array(6);crypto.getRandomValues(arr);
+  for(let i=0;i<6;i++)rnd+=chars[arr[i]%chars.length];
+ }else{
+  for(let i=0;i<6;i++)rnd+=chars[Math.floor(Math.random()*chars.length)];
+ }
+ return ymd+'-'+rnd;
+}
+function code(){
+ if(!sessionCode)sessionCode=makeRandomCode();
+ return sessionCode;
+}
 function decode(h){const m=/^#kq-([0-9a-z]{1,14})-([0-9a-z]{2})([nux])([0-9a-z]{3,5})$/.exec(h||'');if(!m)return false;
  let n=0n;for(const ch of m[1])n=n*36n+BigInt(parseInt(ch,36));const a=new Array(40);
  for(let i=39;i>=0;i--){a[i]=Number(n%3n);n/=3n}if(n!==0n)return false;
@@ -480,7 +522,7 @@ let savedRecordId=0,lastSavedCode='',trackedExpertHash='';
 function trackExpertView(){
  const tk=getExpertToken();
  if(!isWpExpert&&!tk)return;
- const c=location.hash.replace(/^#/,'')||code();
+ const c=(PRELOAD_RESULT&&PRELOAD_RESULT.code)||location.hash.replace(/^#/,'')||code();
  if(!c||c===trackedExpertHash)return;
  trackedExpertHash=c;
  const sc=scores(),tp=top2(sc);
@@ -489,7 +531,7 @@ function trackExpertView(){
  fd.append('nonce',ajaxNonce);
  fd.append('expert_token',tk);
  fd.append('result_code',c);
- fd.append('share_url',shareBase()+'#'+c);
+ fd.append('share_url',shareBase()+c);
  fd.append('child_age',ageTxt()||'');
  fd.append('child_gender',sex||'');
  fd.append('priority_groups',tp.map(x=>G[x.i].name).join(', '));
@@ -510,7 +552,7 @@ function saveResult(zaloClicked){
  }else{
   const sc=scores(),tp=top2(sc);
   fd.append('result_code',c);
-  fd.append('share_url',shareBase()+'#'+c);
+  fd.append('share_url',shareBase()+c);
   fd.append('child_name',childName.trim());
   fd.append('child_age',ageTxt()||'');
   fd.append('child_gender',sex||'');
@@ -529,7 +571,7 @@ function saveResult(zaloClicked){
 function setView(){$('rb').hidden=view;$('go11').hidden=view;$('cta2').hidden=view;$('fresh').hidden=!view}
 async function copyShareLink(fromZalo){
  if(!view)saveResult(true);
- const url=shareBase()+'#'+code(),m=$('msg'),l=$('lnk');
+ const url=shareBase()+code(),m=$('msg'),l=$('lnk');
  l.value=url;
  const okMsg=fromZalo
   ?'Đã sao chép link kết quả! Vào Zalo ba mẹ chỉ cần nhấn giữ ô chat → Dán → Gửi.'
@@ -546,12 +588,18 @@ async function copyShareLink(fromZalo){
 }
 $('copy').addEventListener('click',()=>copyShareLink(false));
 $('sendZalo').addEventListener('click',()=>{copyShareLink(true);});
-$('fresh').addEventListener('click',()=>{view=false;evalDay=null;try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
- A=new Array(40).fill(-1);childName='';age='';sex='';try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.A)&&s.A.length===40){A=s.A;childName=s.childName||'';age=s.age||'';sex=s.sex||''}}catch(e){}show(0)});
+$('fresh').addEventListener('click',()=>{
+ if(PRELOAD_RESULT){location.href=shareBase();return;}
+ view=false;evalDay=null;evalDateStr='';sessionCode='';savedRecordId=0;lastSavedCode='';
+ try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+ A=new Array(40).fill(-1);childName='';age='';sex='';try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.A)&&s.A.length===40){A=s.A;childName=s.childName||'';age=s.age||'';sex=s.sex||''}}catch(e){}show(0);
+});
 addEventListener('hashchange',()=>{if(decode(location.hash)){view=true;show(10)}});
 const H1=document.querySelector('.cover h1');
 function fitH1(){const t=Math.min(H1.clientWidth,500);if(!t)return;[...H1.children].forEach(l=>{l.style.fontSize='40px';const w=l.getBoundingClientRect().width;if(w)l.style.fontSize=(40*t/w).toFixed(2)+'px'})}
-if(decode(location.hash)){view=true;show(10)}else show(0);
+if(PRELOAD_RESULT&&Array.isArray(PRELOAD_RESULT.answers)&&PRELOAD_RESULT.answers.length===40){
+ A=PRELOAD_RESULT.answers;childName=PRELOAD_RESULT.childName||'';age=PRELOAD_RESULT.age||'';sex=PRELOAD_RESULT.sex||'';evalDateStr=PRELOAD_RESULT.evalDate||'';sessionCode=PRELOAD_RESULT.code||'';view=true;show(10);
+}else if(decode(location.hash)){view=true;show(10)}else show(0);
 fitH1();
 if(window.ResizeObserver){const h1Watch=new ResizeObserver(()=>fitH1());h1Watch.observe(H1)}else addEventListener('resize',fitH1);
 if(document.fonts)document.fonts.ready.then(fitH1);
